@@ -1,0 +1,12 @@
+{
+  "request": {
+    "tenant_id": "northgate-capital",
+    "query": "What is Riverside Partners' position on NetBay?"
+  },
+  "result": {
+    "evidence": "missing",
+    "citations": [],
+    "customer_message": "No accessible records found for that request.",
+    "retrieved_chunk_ids": []
+  }
+}
