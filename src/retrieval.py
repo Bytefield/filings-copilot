@@ -55,6 +55,13 @@ def chunks_for(doc, text):
     flush()
     return chunks
 
+def ensure_embedding_model(db):
+    if not db.collection_exists(COLLECTION):
+        return
+    points, _ = db.scroll(COLLECTION, limit=10000, with_payload=["embedding_model"], with_vectors=False)
+    if any((point.payload or {}).get("embedding_model") != EMBEDDING_MODEL for point in points):
+        raise ValueError("Index embedding model differs from configured embedding model; rebuild the index")
+
 def ingest(filing_id, tenant_id, source_path, embed=None):
     manifest = json.loads((ROOT / "data/manifest.json").read_text())
     doc = next((d for d in manifest["documents"] if d["filing_id"] == filing_id), None)
@@ -74,17 +81,20 @@ def ingest(filing_id, tenant_id, source_path, embed=None):
             if c["filing_id"] == old["filing_id"] and c["page"] == old["page"] and c["heading"] == old["heading"]:
                 new = rule["new"]
                 c["superseded_by"] = chunk_id(new["filing_id"],new["page"],new["heading"])
+    with LOCK:
+        ensure_embedding_model(vector_store())
     embed = embed or embed_texts
     vectors = embed([c["heading"] + "\n" + c["text"] for c in chunks])
     if len(vectors) != len(chunks) or not vectors:
         raise ValueError("Embedding count does not match chunks")
     with LOCK:
         db = vector_store()
+        ensure_embedding_model(db)
         if not db.collection_exists(COLLECTION):
             db.create_collection(COLLECTION, vectors_config=models.VectorParams(size=len(vectors[0]), distance=models.Distance.COSINE))
         document_filter = models.Filter(must=[models.FieldCondition(key="tenant_id", match=models.MatchValue(value=tenant_id)), models.FieldCondition(key="filing_id",match=models.MatchValue(value=filing_id))])
         existing, _ = db.scroll(COLLECTION, scroll_filter=document_filter, limit=10000, with_payload=False, with_vectors=False)
-        points = [models.PointStruct(id=str(uuid5(NAMESPACE_URL,tenant_id+":"+c["id"])), vector=v, payload={**c, "tenant_id":tenant_id}) for c,v in zip(chunks,vectors)]
+        points = [models.PointStruct(id=str(uuid5(NAMESPACE_URL,tenant_id+":"+c["id"])), vector=v, payload={**c, "tenant_id":tenant_id, "embedding_model": EMBEDDING_MODEL}) for c,v in zip(chunks,vectors)]
         db.upsert(COLLECTION,points=points,wait=True)
         current = {point.id for point in points}
         obsolete = [point.id for point in existing if point.id not in current]
@@ -147,6 +157,8 @@ def retrieve(query, tenant, k=5, mode="rerank", embed=None, reranker=None):
         lexical=[i for i in lexical if scores[i]>0]
         if mode == "keyword":
             return [{**docs[i],"score":float(scores[i])} for i in lexical[:k]]
+        if any(d.get("embedding_model") != EMBEDDING_MODEL for d in docs):
+            raise ValueError("Index embedding model differs from configured embedding model; rebuild the index")
         vectors=(embed or embed_texts)([query])
         matches=db.query_points(COLLECTION,query=vectors[0],query_filter=tenant_filter,limit=100,with_payload=True).points
         allowed={d["id"]:d for d in docs}

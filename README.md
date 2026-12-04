@@ -17,7 +17,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Set `OPENAI_API_KEY` in `.env`. The starter index snapshot is included: import it with `python scripts/import_index.py`. To rebuild using the provided Markdown corpus instead, run `python scripts/ingest_all.py`; that makes embedding API calls. The reranker downloads its small model on first use.
+Set `OPENAI_API_KEY` in `.env`. The starter index snapshot is included: import it with `python scripts/import_index.py`. To rebuild using the provided Markdown corpus instead, run `python scripts/ingest_all.py`; that makes embedding API calls. The snapshot was embedded with text-embedding-3-small; configure the same EMBEDDING_MODEL to import or search it. To change embedding models, use a fresh local index and rebuild it from the corpus. The reranker downloads its small model on first use.
 
 Start the API:
 
@@ -33,6 +33,6 @@ For retrieval metrics, stop the server first because the local Qdrant directory 
 
 - Chunk on headings and printed page markers, retaining tenant, filing, page and supersession metadata. Qdrant stores dense embeddings; BM25 scores the same permitted chunks; RRF fuses rankings; FlashRank TinyBERT reranks the candidates.
 - Tenant filtering happens in the vector-store query and before the keyword index is constructed. An explicitly named other-tenant request returns no records. **Tenant IDs are caller supplied: this is a local exercise, not authentication or production authorization.** Do not expose the service to untrusted users or real customer data.
-- A model drafts answers from retrieved chunks. The application rejects citations outside the retrieved set, requires citations for non-missing evidence and two for conflicts, and forces a non-assertive response for missing evidence. These checks do not prove that a citation supports a claim; a human must review it.
+- A model drafts answers from retrieved chunks. The application rejects citations outside the retrieved set, requires citations for non-missing evidence and two for conflicts, and forces a non-assertive response for missing evidence. These checks do not prove that a citation supports a claim; a human must review it. Missing evidence is a model decision, not a calibrated retrieval-score threshold.
 - Superseded passages are excluded unless the question explicitly names an older period. A heuristic marks an answer stale when the strongest keyword hit was superseded and the answer cites its replacement; queries explicitly asking for current data are treated separately. This heuristic was revised after inspecting the provided cases, so those cases are not a held-out evaluation.
 - The 15 case corpus is small and synthetic. The service and local JSONL artifacts have no authentication, deletion policy, or production observability. See [the retrieval report](docs/retrieval-report.md) for measured misses and [design decisions](docs/retrieval.md).

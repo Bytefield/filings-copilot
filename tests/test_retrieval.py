@@ -81,3 +81,31 @@ def test_index_snapshot_contains_required_metadata():
         assert payload["section_id"] == payload["heading"]
         assert payload["tenant_id"] in allowed[payload["filing_id"]]
         assert payload["page"] > 0 and payload["as_of"]
+
+
+def test_rejects_search_and_ingest_with_different_embedding_model(store, monkeypatch):
+    monkeypatch.setattr(retrieval, "EMBEDDING_MODEL", "model-a")
+    args=("netbay-10q-q3-2026","northgate-capital","data/filings/netbay-10q-q3-2026.md")
+    retrieval.ingest(*args,embed=vectors)
+    monkeypatch.setattr(retrieval, "EMBEDDING_MODEL", "model-b")
+    with pytest.raises(ValueError,match="embedding model"):
+        retrieval.retrieve("cloud revenue", "northgate-capital", mode="dense", embed=vectors)
+    with pytest.raises(ValueError,match="embedding model"):
+        retrieval.ingest(*args,embed=vectors)
+    assert retrieval.retrieve("cloud revenue", "northgate-capital", mode="keyword")
+
+
+def test_snapshot_has_embedding_model_metadata():
+    import gzip
+    rows=[json.loads(line) for line in gzip.decompress((retrieval.ROOT / "data/index/filings-index.jsonl.gz").read_bytes()).splitlines()]
+    assert rows and all(row["payload"]["embedding_model"] == "text-embedding-3-small" for row in rows)
+
+
+def test_import_rejects_mismatched_embedding_model(store, tmp_path, monkeypatch):
+    import gzip
+    from scripts import import_index
+    monkeypatch.setattr(import_index, "EMBEDDING_MODEL", "different-model")
+    source = retrieval.ROOT / "data/index/filings-index.jsonl.gz"
+    with pytest.raises(ValueError, match="embedding model"):
+        import_index.import_snapshot(source, store)
+    assert not store.collection_exists(retrieval.COLLECTION)
