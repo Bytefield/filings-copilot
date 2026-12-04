@@ -42,7 +42,7 @@ def chunks_for(doc, text):
     chunks = []
     def flush():
         if page is not None and heading and "\n".join(body).strip():
-            chunks.append({"id": chunk_id(doc["filing_id"], page, heading), "filing_id":doc["filing_id"], "page":page, "heading":heading, "text":"\n".join(body).strip(), "form_type":doc["form_type"], "fiscal_period":doc["fiscal_period"], "as_of":doc["as_of"], "superseded_by":None})
+            chunks.append({"id": chunk_id(doc["filing_id"], page, heading), "filing_id":doc["filing_id"], "page":page, "heading":heading, "section_id":heading, "company_ticker":doc["company_ticker"], "text":"\n".join(body).strip(), "form_type":doc["form_type"], "fiscal_period":doc["fiscal_period"], "as_of":doc["as_of"], "superseded_by":None})
     for line in text.splitlines():
         marker = re.fullmatch(r"\s*<!-- page:\s*(\d+)\s*-->\s*", line)
         title = re.match(r"^#{1,6}\s+(.+)$", line)
@@ -60,6 +60,7 @@ def ingest(filing_id, tenant_id, source_path, embed=None):
     doc = next((d for d in manifest["documents"] if d["filing_id"] == filing_id), None)
     if not doc or tenant_id not in doc["visible_to"]:
         raise ValueError("Document is unavailable for this tenant")
+    doc = {**doc, "company_ticker": manifest["ticker"]}
     source = (ROOT / source_path).resolve()
     if source != (ROOT / doc["markdown"]).resolve():
         raise ValueError("Source must be the manifest's Markdown file")

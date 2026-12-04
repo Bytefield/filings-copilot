@@ -57,3 +57,27 @@ def test_failed_upsert_does_not_delete_existing_document(store, monkeypatch):
 
 def test_explicit_current_query_does_not_trigger_stale_label(store):
     assert retrieval.stale_replacement("How much deferred revenue does NetBay have now?", "northgate-capital") is None
+
+
+def test_indexed_chunks_include_course_metadata(store):
+    retrieval.ingest("netbay-10q-q3-2026", "northgate-capital", "data/filings/netbay-10q-q3-2026.md", embed=vectors)
+    points,_=store.scroll(retrieval.COLLECTION,limit=100,with_payload=True)
+    chunk=next(p.payload for p in points if p.payload["heading"]=="Hosting Services")
+    assert chunk["company_ticker"] == "NETB"
+    assert chunk["section_id"] == "Hosting Services"
+    assert chunk["page"] == 47 and chunk["tenant_id"] == "northgate-capital"
+
+
+def test_index_snapshot_contains_required_metadata():
+    import gzip
+    snapshot = retrieval.ROOT / "data/index/filings-index.jsonl.gz"
+    rows = [json.loads(line) for line in gzip.decompress(snapshot.read_bytes()).splitlines()]
+    assert rows
+    manifest = json.loads((retrieval.ROOT / "data/manifest.json").read_text())
+    allowed = {d["filing_id"]: set(d["visible_to"]) for d in manifest["documents"]}
+    for row in rows:
+        payload = row["payload"]
+        assert payload["company_ticker"] == "NETB"
+        assert payload["section_id"] == payload["heading"]
+        assert payload["tenant_id"] in allowed[payload["filing_id"]]
+        assert payload["page"] > 0 and payload["as_of"]
